@@ -1,3 +1,4 @@
+import { introText } from './introText.js';
 import {upgradeAchievement,rewardFinishedRun} from './games/star-breaker/core/achievements.js';
 import Achievements from './games/star-breaker/Achievements.jsx';
 import SettingsPanel from './SettingsPanel.jsx';
@@ -20,6 +21,12 @@ import StarBreaker from "./games/star-breaker/StarBreaker.jsx";
 export default function App() {
   const [activeGame, setActiveGame] = useState(null);
   const [locale,setLocale]=useState(()=>{const saved=localRead('star-rush-language');return LANGUAGES.some(x=>x[0]===saved)?saved:null;});
+  const [plan, setPlan] = useState(() => localRead('dm-opening-plan') || {stage:'first', target:'damage'});
+  const [planOpen, setPlanOpen] = useState(false);
+  const updatePlan = next => { localWrite('dm-opening-plan', next); setPlan(next); };
+  const finishFirst = () => { updatePlan({...plan, stage:'unlocked'}); setActiveGame(null); };
+  const [firstVisit, setFirstVisit] = useState(() => !localRead('defence-manager-entered'));
+  const [selected, setSelected] = useState(locale || 'ko');
   const [languageOpen,setLanguageOpen]=useState(false);
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [audio,setAudio]=useState(()=>({...{music:.65,effects:.7},...localRead('star-rush-audio')}));
@@ -42,7 +49,7 @@ export default function App() {
   const commitProfile=next=>{profileRef.current=next;setProfile(next);const id=userRef.current;if(id)persist(id,savedRef.current,next).catch(()=>setSaveStatus('업적 클라우드 동기화 실패'));else if(!localWrite('star-rush-guest-profile',next))setSaveStatus('업적 저장 실패');};
   const upgradePermanent=id=>{const next=upgradeAchievement(profileRef.current,id);if(next)commitProfile(next);};
   const updateProfile=patch=>{const old=profileRef.current;let next={...old,achievements:[...new Set([...(old.achievements||[]),...(patch.achievements||[])])],collection:[...new Set([...(old.collection||[]),...(patch.collection||[])])],best:Math.max(old.best||0,patch.best||0)};if(patch.finishedRun)next=rewardFinishedRun(next,patch.finishedRun.id,patch.finishedRun.shards);if(next.best===old.best&&next.collection.length===(old.collection||[]).length&&next.achievements.length===(old.achievements||[]).length&&(next.starShards||0)===(old.starShards||0))return;commitProfile(next);};
-  const launch=(data=null,beta=false)=>{try{history.replaceState({...history.state,starRushEntry:Date.now()},'',location.href);}catch{}setBetaMode(beta);if(!document.fullscreenElement&&!document.webkitFullscreenElement)void toggleFullscreen();setResumeData(data);setActiveGame('star-breaker');};
+  const launch=(data=null,beta=false)=>{try{history.replaceState({...history.state,starRushEntry:Date.now()},'',location.href);}catch{}setBetaMode(beta);setResumeData(data);setActiveGame('star-breaker');};
   const newGame=()=>{if(normalSaved)setNewConfirm(true);else{if(saved?.betaUsed)localWrite('star-rush-legacy-beta-save',saved);launch();}};
   const [fullscreen,setFullscreen]=useState(false);
   const [fullscreenHint,setFullscreenHint]=useState("");
@@ -67,9 +74,30 @@ export default function App() {
     }
   };
 
+  if (firstVisit) {
+    const copy = introText[selected];
+    const start = () => {
+      selectLanguage(selected);
+      localWrite('defence-manager-entered', true);
+      setFirstVisit(false);
+      launch(normalSaved);
+    };
+    return <main className="language-picker" lang={selected}>
+      <section className="language-panel" style={{maxHeight:'95dvh',overflowY:'auto'}}>
+        <h1>디펜스 매니저</h1><p>{copy.language}</p>
+        <div className="language-grid">{LANGUAGES.map(([id,name]) =>
+          <button key={id} lang={id} aria-pressed={selected === id}
+            style={selected === id ? {outline:'2px solid #67e8f9'} : undefined}
+            onClick={() => setSelected(id)}>{name}</button>)}</div>
+        <button className="install-button" aria-pressed={fullscreen} onClick={toggleFullscreen}>{fullscreen ? copy.windowed : copy.full}</button>
+        {fullscreenHint && <p role="status">{fullscreenHint}</p>}
+        <button className="start-button" disabled={!authReady} onClick={start}>{copy.start}</button>
+      </section>
+    </main>;
+  }
   if(!locale)return <LanguagePicker onSelect={selectLanguage}/>;
   if (activeGame === "star-breaker") {
-    return <StarBreaker locale={locale} onLanguage={selectLanguage} audio={audio} onAudio={changeAudio} autoStart betaMode={betaMode} resumeData={resumeData} accountId={session?.user?.id||null} onSave={betaMode?undefined:saveGame} onClear={betaMode?undefined:clearGame} profile={profile} onProfile={betaMode?undefined:updateProfile} onExit={() => setActiveGame(null)} />;
+    return <StarBreaker openingPlan={betaMode ? null : plan} onFirstFinish={finishFirst} onPlanApplied={() => updatePlan({...plan,stage:'free'})} locale={locale} onLanguage={selectLanguage} audio={audio} onAudio={changeAudio} autoStart betaMode={betaMode} resumeData={resumeData} accountId={session?.user?.id||null} onSave={betaMode?undefined:saveGame} onClear={betaMode?undefined:clearGame} profile={profile} onProfile={betaMode?undefined:updateProfile} onExit={() => setActiveGame(null)} />;
   }
 
   return localizeTree(
@@ -77,7 +105,7 @@ export default function App() {
       <header className="header">
         <div className="logo">
           <Gamepad2 size={27} />
-          <span>PLAYGROUND</span>
+          <span>디펜스 매니저</span>
         </div>
         <div className="home-header-actions"><button className="home-language" onClick={()=>setShowGuide(true)} aria-label="게임 설명">? 가이드</button><button className="home-language" onClick={()=>setSettingsOpen(true)} aria-label="설정">⚙ 설정</button><button className="home-fullscreen" onClick={toggleFullscreen} aria-pressed={fullscreen}>{fullscreen?<Minimize size={17}/>:<Maximize size={17}/>} {fullscreen?"전체화면 종료":"전체화면"}</button></div>
       </header>
@@ -91,7 +119,7 @@ export default function App() {
           </div>
 
           <h1>
-            <span>STAR RUSH</span>
+            <span>디펜스 매니저</span>
           </h1>
 
           <p>
@@ -100,9 +128,16 @@ export default function App() {
             상위 도형을 영입해 6색 육각형 함대를 완성하세요.
           </p>
 
+          {plan.stage !== 'first' && <section>
+            <button className="start-button" style={plan.stage==='unlocked'?{outline:'3px solid #67e8f9'}:undefined} onClick={()=>setPlanOpen(!planOpen)}>{plan.stage==='unlocked'?'플랜 해금 · 첫 전투 준비':'플랜 설정'}</button>
+            {planOpen && <div><p>전투 시작 15초 후, 골드가 모이면 자동으로 구매할 첫 강화를 고르세요.</p>
+              <label>첫 강화 <select value={plan.target} onChange={e=>updatePlan({...plan,target:e.target.value})}><option value="damage">공격력</option><option value="attackSpeed">공격 속도</option></select></label>
+              <p>다음 해금 · 전투 중 강화 합계 Lv.20에서 반복 자동 강화</p>
+              <button className="start-button" onClick={()=>{updatePlan({...plan,stage:plan.stage==='unlocked'?'armed':plan.stage});setPlanOpen(false);launch(normalSaved);}}>플랜 적용하고 출격</button>
+            </div>}</section>}
           <button
             className="start-button"
-            disabled={!authReady} onClick={newGame}
+            disabled={!authReady} onClick={plan.stage==='unlocked'?()=>setPlanOpen(true):newGame}
           >
             새로하기 <ChevronRight size={20} />
           </button>
@@ -131,7 +166,7 @@ export default function App() {
         <nav aria-label="사이트 정보" style={{display:"flex",flexWrap:"wrap",justifyContent:"center",gap:"12px",margin:"12px 0"}}>{[["/guide.html","게임 가이드·공략"],["/about.html","소개·문의"],["/privacy.html","개인정보처리방침"],["/terms.html","이용 안내"]].map(([href,label])=><a key={href} href={href} style={{color:"#a6d7ff",fontSize:"13px"}}>{label}</a>)}</nav>
         <button className="login-button home-login" onClick={session?()=>cloud.auth.signOut():openLogin}>{session?"로그아웃":"로그인"}</button>
         <br/>
-        © 2026 PLAYGROUND. PLAY YOUR BEST.
+        © 2026 디펜스 매니저. PLAY YOUR BEST.
       </footer>
       {settingsOpen&&<SettingsPanel locale={locale} onLanguage={selectLanguage} audio={audio} onAudio={changeAudio} onClose={()=>setSettingsOpen(false)}/>}
       {languageOpen&&<LanguagePicker onSelect={selectLanguage} onClose={()=>setLanguageOpen(false)}/>}

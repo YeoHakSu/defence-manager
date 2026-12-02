@@ -1,3 +1,4 @@
+import { introText } from '../../introText.js';
 import {AUTO_UPGRADE_LEVEL,RECRUIT_UPGRADE_LEVEL} from './core/betaConfig.js';
 import BattleStats from './BattleStats.jsx';
 import {BOSS_BUFFS,bossBuffLabel,bossBuffGain,bossBuffLevel,MAX_BOSS_BUFF_LEVEL} from './core/bossBuffs.js';
@@ -16,7 +17,7 @@ import GameEngine, { BOSS_COLOR_ORDER, BOSS_COLORS } from "./core/GameEngine.js"
 import { ATTACK_TYPES,SUPPORT_TYPES,DEFAULT_ATTACK,DEFAULT_SUPPORT,fusionColor, SHAPES, COLORS, CAPTURE_COST, CAPTURE_INCREMENT, RAINBOW_CAPTURE_COST, MAX_FLEET, START_GOLD, mergeResult, SHOT_COUNT, EVOLUTION, attackInterval, evolutionOffer, featureUnlocked } from "./core/Fleet.js";
 import { isTestReward, prepareReward } from "./core/rewardedAds.js";
 const GAME_CONFIG = {
-  title: "STAR RUSH",
+  title: "디펜스 매니저",
   duration: Infinity,
   width: 960,
   height: 1440,
@@ -24,7 +25,7 @@ const GAME_CONFIG = {
 
 const SHORT_UPGRADE_NAMES={damage:'기본공격력',attackSpeed:'공속',critDamage:'치피',crit:'치확',piercing:'관통',maxHp:'체력',regen:'체력회복',goldRate:'골드생산'};
 function UpgradeGlyph({id}){const shapes={damage:<path d="M19 3 16 12 8 20 4 16 12 8 19 3ZM4 11l9 9M3 21l4-4"/>,attackSpeed:<path d="m14 2-9 12h7l-2 8 9-12h-7z"/>,critDamage:<path d="m12 2 2.7 7.3L22 12l-7.3 2.7L12 22l-2.7-7.3L2 12l7.3-2.7z"/>,crit:<><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/></>,piercing:<path d="m3 5 18 7-18 7 4-7z"/>,maxHp:<path d="M12 21 3.5 12.5C-2 6 6 1 12 7c6-6 14-1 8.5 5.5Z"/>,goldRate:<><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></>,regen:<><path d="M12 21 3.5 12.5C-2 6 6 1 12 7c6-6 14-1 8.5 5.5Z"/><path d="M12 9v7m-3.5-3.5h7"/></>};return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{shapes[id]||shapes.damage}</svg>;}
-export default function StarBreaker({ onExit, autoStart = false, betaMode=false, resumeData=null, onSave, onClear, onProfile, profile={}, accountId=null, locale='ko', onLanguage, audio={music:.65,effects:.7},onAudio }) {
+export default function StarBreaker({ openingPlan, onFirstFinish, onPlanApplied, onExit, autoStart = false, betaMode=false, resumeData=null, onSave, onClear, onProfile, profile={}, accountId=null, locale='ko', onLanguage, audio={music:.65,effects:.7},onAudio }) {
   const canvasRef = useRef(null);
   const damageFlashRef=useRef(null);
   const seenHitRef=useRef(-Infinity);
@@ -76,6 +77,11 @@ export default function StarBreaker({ onExit, autoStart = false, betaMode=false,
   const [score, setScore] = useState(0);
   const [kills, setKills] = useState(0);
   const [hp, setHp] = useState(100);
+  const [lesson, setLesson] = useState(() => {
+    try { return openingPlan?.stage !== 'first' || betaMode || localStorage.getItem('defence-manager-tutorial') ? null : 'aim'; }
+    catch { return betaMode ? null : 'aim'; }
+  });
+  const appliedRun = useRef(null);
   const [gold, setGold] = useState(START_GOLD);
   const [shop, setShop] = useState([]);
   const [fleet, setFleet] = useState([]);
@@ -179,7 +185,8 @@ export default function StarBreaker({ onExit, autoStart = false, betaMode=false,
     if (x < 0 || x > engine.width || y < 0 || y > engine.height) return;
     if(engine.recruitmentUnlocked&&engine.fleet.storageSelected>=0){const port=Array.from({length:engine.slotCapacity},(_,i)=>({i,...portPosition(engine,i)})).find(p=>Math.hypot(p.x-x,p.y-y)<=47);if(port){engine.fleet.swapStorage(engine.fleet.storageSelected,port.i);syncFleet(engine);syncLife(engine);safeSave();return;}}
     const ref=atPointer(event);if(ref?.kind==='active'){const u=engine.fleet.units.find(u=>u.slot===ref.index);if(u){event.preventDefault();event.stopPropagation();detailTap.current={pointer:event.pointerId,slot:u.slot,x:event.clientX,y:event.clientY};event.currentTarget.setPointerCapture?.(event.pointerId);return;}}
-    if(aimPointer.current!==null&&aimPointer.current!==event.pointerId)return;engine.aimAt(x,y);engine.manualAim=true;aimPointer.current=event.pointerId;event.currentTarget.setPointerCapture?.(event.pointerId);
+    if(aimPointer.current!==null&&aimPointer.current!==event.pointerId)return;engine.aimAt(x,y);engine.manualAim=true;if (lesson === 'aim') setLesson('upgrade');
+    aimPointer.current=event.pointerId;event.currentTarget.setPointerCapture?.(event.pointerId);
     const captured=engine.recruitmentUnlocked&&!mergeMode&&!discardTarget&&engine.fleet.captureAt(x,y,Math.min(18, 6/Math.min(scaleX,scaleY)));
     setGold(engine.gold); syncFleet(engine);syncQueue(engine);if(captured){showTutorial(engine.fleet.message);safeSave();}
   };
@@ -364,6 +371,11 @@ export default function StarBreaker({ onExit, autoStart = false, betaMode=false,
   const buyUpgrade = (id) => {
     const engine = engineRef.current;
     if (!engine?.buyUpgrade(id)) return false;
+    if (lesson === 'upgrade') {
+      setLesson(null);
+      try { localStorage.setItem('defence-manager-tutorial', 'done'); } catch {}
+      showTutorial(introText[locale].done);
+    }
     setGold(engine.gold);
     setShop(engine.getShop());
     setHp(Math.ceil(engine.player.hp));
@@ -377,6 +389,16 @@ export default function StarBreaker({ onExit, autoStart = false, betaMode=false,
       const engine = engineRef.current;
 
       if (!engine) return;
+      if (openingPlan && ['armed','free'].includes(openingPlan.stage) && engine.running && !engine.state.paused && !engine.state.gameOver && engine.state.elapsedTime >= 15 && appliedRun.current !== engine.runId && engine.openingPlanApplied !== true && engine.buyUpgrade(openingPlan.target)) {
+        appliedRun.current = engine.runId;
+        engine.openingPlanApplied = true;
+        setShop(engine.getShop());
+        if (openingPlan.stage === 'armed') {
+          showTutorial('플랜이 첫 강화를 구매했습니다. 이제 자유롭게 지휘하세요.');
+          onPlanApplied();
+        }
+        safeSave();
+      }
       if(!shieldSeen.current&&(engine.shieldEncountered||engine.enemies.some(v=>v.alive&&v.trialArmor>0))){shieldSeen.current=true;engine.shieldHintSeen=true;showTutorial('🛡 보호막 적! 공격 1회마다 보호막 1 감소. 보호막을 없애야 체력이 줄어듭니다.');}
       for(const enemy of engine.enemies)if(enemy.trialId)enemy.trialLabel=({ko:'시련 보스',en:'Trial Boss',ja:'試練ボス',zh:'试炼首领',es:'Jefe de prueba',fr:'Boss d’épreuve',de:'Prüfungsboss',pt:'Chefe de desafio'})[locale]||'Trial Boss';setTime(Math.floor(engine.state.elapsedTime));syncLife(engine);syncQueue(engine);setBossKills(engine.bossKills);if(engine.bossKills>bossSeen.current){const labels={7:'챕터 2 진입!',9:'부하 슬롯 2 개방!',11:'부하 슬롯 3 개방!',13:'부하 슬롯 4 개방!',15:'부하 슬롯 5 개방!',17:'부하 슬롯 6 개방!'};const label=(!engine.betaMode&&labels[engine.bossKills])||(engine.bossKills%7===0?chapterLabel(chapterNumber(engine.bossKills),locale):null);if(label)setUnlockToast(label);bossSeen.current=engine.bossKills;}
       setScore(engine.state.score);
@@ -394,7 +416,7 @@ export default function StarBreaker({ onExit, autoStart = false, betaMode=false,
       if(engine.running&&!engine.state.gameOver&&Date.now()-lastSave.current>=30000){lastSave.current=Date.now();safeSave();}
       if (engine.state.gameOver) {
         setManualPause(false);setMenuOpen(false);setSettingsOpen(false);setFleetGuide(false);setGuidePlaying(false);cancelDiscard();cancelMerge();setNotice(null);setRewardOptions(null);setExitOpen(false);setDetailOpen(false);
-        if(!resultRecorded.current){resultRecorded.current=true;const best=profileBest.current,shards=runShardReward({time:engine.state.elapsedTime,bossKills:engine.bossKills,relicCount:engine.lifeProgress.relicCount,beta:engine.betaUsed});setResult({shards,score:engine.state.score,kills:engine.state.kills,level:engine.state.level,time:Math.floor(engine.state.elapsedTime),bossKills:engine.bossKills,recruits:engine.fleet.captureCount,gold:engine.totalGold,bonusGold:engine.bonusGold,damageStats:{...engine.damageStats},hex:engine.fleet.units.filter(u=>u.shape==='hexagon').length,beta:engine.betaUsed,record:!engine.betaUsed&&engine.state.score>best});if(!engine.betaUsed)profileBest.current=Math.max(best,engine.state.score);if(!engine.betaUsed)onProfile?.({best:profileBest.current,finishedRun:{id:engine.runId,shards}});onClear?.();}
+        if(!resultRecorded.current){resultRecorded.current=true;const best=profileBest.current,shards=runShardReward({time:engine.state.elapsedTime,bossKills:engine.bossKills,relicCount:engine.lifeProgress.relicCount,beta:engine.betaUsed});setResult({shards,score:engine.state.score,kills:engine.state.kills,level:engine.state.level,time:Math.floor(engine.state.elapsedTime),bossKills:engine.bossKills,recruits:engine.fleet.captureCount,gold:engine.totalGold,bonusGold:engine.bonusGold,damageStats:{...engine.damageStats},hex:engine.fleet.units.filter(u=>u.shape==='hexagon').length,beta:engine.betaUsed,record:!engine.betaUsed&&engine.state.score>best});if(!engine.betaUsed)profileBest.current=Math.max(best,engine.state.score);if(!engine.betaUsed)onProfile?.({best:profileBest.current,finishedRun:{id:engine.runId,shards}});onClear?.();if(openingPlan?.stage==="first"){onFirstFinish();return;}}
             setStatus("GAME OVER");
         setGameOver(true);
         setStarted(false);
@@ -420,7 +442,7 @@ export default function StarBreaker({ onExit, autoStart = false, betaMode=false,
       <div className="tower-shell">
         <header className="tower-top">
           <div className="real-time-clock v53-clock" aria-label="현재 시각">{clock}</div>
-          <div className="tower-title v43-title"><button className="tower-guide-button" onClick={toggleGuide} disabled={!started||Boolean(notice||rewardOptions||exitOpen||detailOpen)} aria-label="게임 설명">설명</button><strong className="rush-wordmark">✦ STAR RUSH {betaMode?"BETA":"✦"}</strong><div className="tower-actions"><button type="button" className="v41-relic-button" onClick={openRelics} disabled={!started||fleetGuide||menuOpen||Boolean(notice||rewardOptions||exitOpen||detailOpen)} aria-label="유물 현황">✦ 유물 {life.relicCount||0}/11</button><button type="button" className="v49-fullscreen-toggle" onClick={toggleFullscreen} aria-label={fullscreen?'전체화면 해제':'전체화면 전환'} title={fullscreen?'전체화면 해제':'전체화면 전환'} aria-pressed={fullscreen}><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{fullscreen?<path d="M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5"/>:<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>}</svg></button><button className="tower-pause-button" onClick={openMenu} disabled={!started||fleetGuide||Boolean(notice||rewardOptions||exitOpen||detailOpen)} aria-label="메뉴">☰</button></div></div>
+          <div className="tower-title v43-title"><button className="tower-guide-button" onClick={toggleGuide} disabled={!started||Boolean(notice||rewardOptions||exitOpen||detailOpen)} aria-label="게임 설명">설명</button><strong className="rush-wordmark">✦ 디펜스 매니저 {betaMode?"BETA":"✦"}</strong><div className="tower-actions"><button type="button" className="v41-relic-button" onClick={openRelics} disabled={!started||fleetGuide||menuOpen||Boolean(notice||rewardOptions||exitOpen||detailOpen)} aria-label="유물 현황">✦ 유물 {life.relicCount||0}/11</button><button type="button" className="v49-fullscreen-toggle" onClick={toggleFullscreen} aria-label={fullscreen?'전체화면 해제':'전체화면 전환'} title={fullscreen?'전체화면 해제':'전체화면 전환'} aria-pressed={fullscreen}><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{fullscreen?<path d="M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5"/>:<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>}</svg></button><button className="tower-pause-button" onClick={openMenu} disabled={!started||fleetGuide||Boolean(notice||rewardOptions||exitOpen||detailOpen)} aria-label="메뉴">☰</button></div></div>
           {screenHint && <div className="screen-hint" role="status">{screenHint}<button onClick={()=>setScreenHint("")}>×</button></div>}
           <div className="compact-status"><span>{chapterLabel(chapterNumber(bossKills),locale)} · {chapterProgress(bossKills)}/7</span><span>{String(Math.floor(time/60)).padStart(2,"0")}:{String(time%60).padStart(2,"0")}</span><b>{score.toLocaleString(locale)} <small>PTS</small></b>{recruitUnlocked&&<span>Lv.{level}</span>}</div>
           <div className="tower-vitals"><div className="tower-hp" role="meter" aria-label="체력" aria-valuemin={0} aria-valuemax={maxHp} aria-valuenow={hp}><div style={{width:`${Math.max(0,Math.min(100,hp/maxHp*100))}%`}}/><span className="v52-hp-value">♥ {hp}/{maxHp} <small>+{(engineRef.current?.healRate||0).toLocaleString(locale,{maximumFractionDigits:2})}/s</small></span></div><div className="tower-gold"><b>◆ {gold.toLocaleString(locale,{maximumFractionDigits:1})}</b><small> +{(engineRef.current?.goldRate||0).toLocaleString(locale,{maximumFractionDigits:2})}/s</small></div><div className="tower-speed" role="group" aria-label="게임 배속"><button type="button" onClick={togglePause} aria-label={manualPause?'전투 계속하기':'일시정지'} aria-pressed={manualPause} disabled={!started||fleetGuide||menuOpen||Boolean(notice||rewardOptions||exitOpen||detailOpen)}>{manualPause?'▶':'Ⅱ'}</button>{[.5,1,2,3,4,5].map(n=><button key={n} type="button" aria-pressed={speed===n} disabled={!started||manualPause||fleetGuide||menuOpen||Boolean(notice||rewardOptions||exitOpen||detailOpen)} data-locked={!(life.speeds||[.5,1]).includes(n)} title={!(life.speeds||[.5,1]).includes(n)?'함대 편성 해금':'×'+n} onClick={()=>changeSpeed(n)}>×{n}</button>)}</div></div>
@@ -429,7 +451,8 @@ export default function StarBreaker({ onExit, autoStart = false, betaMode=false,
         </header>
         <div ref={arenaRef} className="tower-arena">
           {started&&!gameOver&&engineRef.current?.recruitableBoss&&<button type="button" className="v44-boss-recruit" disabled={gold<100||manualPause||Boolean(fleetGuide||menuOpen||detailOpen||exitOpen)||!engineRef.current.fleet.canRecruit('pentagon',engineRef.current.recruitableBoss.colorId==='indigo'?'blue':engineRef.current.recruitableBoss.colorId)} onClick={()=>{const e=engineRef.current,b=e?.recruitableBoss;if(!b)return;e.fleet.captureBoss(b);setGold(e.gold);syncFleet(e);syncLife(e);showTutorial(e.fleet.message);safeSave();}}>⬠ 보스 영입 · 100 G <small>5% · 1회</small></button>}
-          {started&&tutorial&&<div className="v42-tutorial" role="status">{tutorial}</div>}
+          {started && lesson && !gameOver && !manualPause && !fleetGuide && !notice && !rewardOptions && !menuOpen && !exitOpen && <div className="v42-tutorial" style={{pointerEvents:"none"}} role="status">{introText[locale][lesson]}</div>}
+          {started&&!lesson&&tutorial&&<div className="v42-tutorial" role="status">{tutorial}</div>}
           {started&&lockToast&&<div className="v37-lock-toast" role="status">{lockToast}</div>}
 
           {started&&<div className={`v53-trial-hud ${trialExpanded?"v54-trial-expanded":"v54-trial-mini"}`}><div className="v53-trial-heading"><button type="button" className="v54-trial-toggle" onClick={()=>setTrialExpanded(v=>!v)} aria-expanded={trialExpanded}>시련 {(life.trials||[]).filter(t=>t.status==='won').length}/5 {trialExpanded?"▴":"▾"}</button></div>{(life.trials||[]).filter(t=>t.status==='active'||(t.status==='ready'&&!(life.trials||[]).some(v=>v.status==='active'))).slice(0,1).map(t=><div key={t.id} className="v53-trial-card"><div className="v53-trial-main"><strong>시련 {t.id}</strong><b data-urgent={t.left<=10}>{Math.floor(t.left/60)}:{String(t.left%60).padStart(2,'0')}</b></div><div className="v53-trial-meta"><span>HP {(t.status==='active'?Math.ceil(engineRef.current?.enemies.find(v=>v.alive&&v.trialId===t.id)?.hp??t.hp):t.hp).toLocaleString(locale)}</span>{(t.id===2||t.id===5)&&<span>🛡 {t.status==='active'?(engineRef.current?.enemies.find(v=>v.alive&&v.trialId===t.id)?.trialArmor||0):t.id===2?12:24}</span>}</div>{t.status==='active'?<span className="v53-trial-active">전투 중</span>:<button type="button" disabled={manualPause||!!(fleetGuide||menuOpen||exitOpen||notice||rewardOptions||detailOpen)} onClick={()=>{const e=engineRef.current;if(e?.startTrial(t.id)){syncLife(e);safeSave();}}}>도전</button>}</div>)}<div className="v53-trial-dots">{(life.trials||[]).map(t=><span key={t.id} data-status={t.status} title={'시련 '+t.id}>{t.id}</span>)}</div><label className="v53-trial-auto"><input type="checkbox" defaultChecked={!!engineRef.current?.autoTrial} onChange={ev=>{const e=engineRef.current;if(e){e.autoTrial=ev.target.checked;safeSave();}}}/>자동 도전</label></div>}
