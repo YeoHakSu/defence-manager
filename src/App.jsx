@@ -42,6 +42,31 @@ export default function App() {
   const persist=(id,snapshot,stats)=>{if(!id)return Promise.resolve();const localOk=localWrite('star-rush-account-'+id,{snapshot,profile:stats,updatedAt:Date.now()});const payload={user_id:id,snapshot,profile:stats,updated_at:new Date().toISOString()};queue.current=queue.current.catch(()=>{}).then(async()=>{if(userRef.current!==id)return;const {error}=await cloud.from('star_rush_saves').upsert(payload,{onConflict:'user_id'});if(error){const failure=new Error(error.message);failure.localSaved=localOk;throw failure;}});return queue.current;};
   useEffect(()=>{if(!cloud)return;let mounted=true;const load=async s=>{if(!mounted)return;const id=s?.user?.id||null;if(userRef.current===id){setSession(s);return;}const token=++revision.current;userRef.current=id;setSession(s);setAuthReady(false);setSaveStatus('');if(!id){const guest=localRead('star-rush-guest-profile')||{collection:[],best:0};profileRef.current=guest;setProfile(guest);savedRef.current=localRead('star-rush-guest-save')||null;setSaved(savedRef.current);setAuthReady(true);return;}let record=localRead('star-rush-account-'+id);try{const {data,error}=await cloud.from('star_rush_saves').select('snapshot,profile,updated_at').eq('user_id',id).maybeSingle();if(error)throw error;if(data&&(!record||Date.parse(data.updated_at)>=record.updatedAt))record={snapshot:data.snapshot,profile:data.profile,updatedAt:Date.parse(data.updated_at)};}catch{if(mounted&&revision.current===token)setSaveStatus('클라우드 연결 불가 · 이 기기의 저장 기록을 사용합니다.');}if(!mounted||revision.current!==token)return;const stats=record?.profile||{collection:[],best:0};profileRef.current=stats;setProfile(stats);const snapshot=record?.snapshot?.version===20?record.snapshot:null;savedRef.current=snapshot;setSaved(snapshot);setAuthReady(true);};
     const {data:{subscription}}=cloud.auth.onAuthStateChange((_event,s)=>{setTimeout(()=>load(s),0);});cloud.auth.getSession().then(({data,error})=>{if(error)throw error;return load(data.session);}).catch(()=>{if(mounted&&userRef.current===undefined){setAuthReady(true);setSaveStatus("로그인 연결 불가 · 게스트 플레이 가능");}});return()=>{mounted=false;subscription.unsubscribe();};},[]);
+  const [resetBusy, setResetBusy] = useState(false);
+  const resetProgress = async () => {
+    if (resetBusy || !authReady || !window.confirm('저장된 전투, 강화, 업적, 수집품과 최고 기록을 모두 삭제하고 처음부터 시작할까요? 복구할 수 없습니다.')) return;
+    setResetBusy(true);
+    const id = userRef.current;
+    try {
+      if (id) {
+        await queue.current.catch(() => {});
+        if (userRef.current !== id) throw new Error();
+        const {error} = await cloud.from('star_rush_saves').upsert({
+          user_id: id, snapshot: null, profile: {collection: [], best: 0}, updated_at: new Date().toISOString()
+        }, {onConflict: 'user_id'});
+        if (error || userRef.current !== id) throw new Error();
+      }
+      const keys = ['dm-opening-plan', 'defence-manager-entered', 'defence-manager-tutorial',
+        'star-rush-language', 'star-rush-audio', 'star-rush-auto-reward', 'star-rush-reward-priority'];
+      keys.push(...(id ? ['star-rush-account-' + id] :
+        ['star-rush-guest-profile', 'star-rush-guest-save', 'star-rush-legacy-beta-save']));
+      for (const key of keys) localStorage.removeItem(key);
+      window.location.reload();
+    } catch {
+      window.alert('초기화를 완료하지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요.');
+      setResetBusy(false);
+    }
+  };
   const openLogin=()=>{setAuthMode('login');setAuthMessage('');setLoginOpen(true);};
   const submitAuth=async e=>{e.preventDefault();if(!cloud||authBusy)return;setAuthBusy(true);setAuthMessage('');try{const response=authMode==='signup'?await cloud.auth.signUp({email,password}):await cloud.auth.signInWithPassword({email,password});if(response.error)throw response.error;if(response.data.session){setLoginOpen(false);setPassword('');}else setAuthMessage('가입 확인 메일을 확인한 후 로그인해 주세요.');}catch(err){setAuthMessage(err.message||'로그인에 실패했습니다.');}finally{setAuthBusy(false);}};
   const saveGame=async snapshot=>{const id=userRef.current;if(!id){if(!localWrite('star-rush-guest-save',snapshot))throw Error('저장 실패');savedRef.current=snapshot;setSaved(snapshot);return;}savedRef.current=snapshot;setSaved(snapshot);try{await persist(id,snapshot,profileRef.current);setSaveStatus('자동 저장 완료');}catch(err){if(err.localSaved){setSaveStatus('이 기기에 저장됨 · 클라우드 동기화 실패');}else{setSaveStatus('저장 실패');throw err;}}};
@@ -102,6 +127,7 @@ export default function App() {
 
   return localizeTree(
     <div className="app">
+      <fieldset disabled={resetBusy} style={{border:0, padding:0, margin:0, minWidth:0, display:"contents"}}>
       <header className="header">
         <div className="logo">
           <Gamepad2 size={27} />
@@ -156,6 +182,7 @@ export default function App() {
         
 
         <button className="install-button v46-ach-button" onClick={()=>setShowAchievements(true)}>🏆 업적 {(profile.achievements||[]).length}/30 <small>✦ {profile.starShards||0}</small></button><p className="install-help">최고 점수 {(profile.best||0).toLocaleString()}</p>
+        <button className="install-button" disabled={!authReady} onClick={resetProgress}>{resetBusy ? "초기화 중…" : "게임 초기화 및 튜토리얼 진행"}</button>
         <section className="coming-soon">
           <Swords size={20} />
           <span>YOUR RECORD. YOUR CHALLENGE.</span>
@@ -174,6 +201,7 @@ export default function App() {
       {showGuide&&<GameGuide onClose={()=>setShowGuide(false)} collection={profile.collection||[]} locale={locale}/>}
       {newConfirm&&<div className="v20-overlay"><div className="v20-modal" role="dialog" aria-modal="true"><h2>새 게임을 시작하시겠습니까?</h2><p>기존 저장 기록이 삭제됩니다.</p><button onClick={()=>{setNewConfirm(false);clearGame();launch();}}>새로하기</button><button onClick={()=>setNewConfirm(false)}>취소</button></div></div>}
       {loginOpen&&<div className="v20-overlay"><div className="v20-modal" role="dialog" aria-modal="true"><h2>{authMode==='signup'?'회원가입':'로그인'}</h2><p>로그인하면 게임 진행 상황을 저장하고 이어할 수 있습니다.</p>{!cloud?<p>현재 로그인 서비스 설정이 완료되지 않았습니다.</p>:<form className="v20-auth" onSubmit={submitAuth}><input type="email" required placeholder="이메일" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)}/><input type="password" required minLength={6} placeholder="비밀번호" autoComplete={authMode==='signup'?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)}/><button disabled={authBusy}>{authBusy?'처리 중…':authMode==='signup'?'가입하기':'로그인'}</button><button type="button" onClick={()=>{setAuthMode(authMode==='signup'?'login':'signup');setAuthMessage('');}}>{authMode==='signup'?'로그인으로':'회원가입'}</button></form>}{authMessage&&<p role="status">{authMessage}</p>}<button onClick={()=>setLoginOpen(false)}>닫기</button></div></div>}
+      </fieldset>
     </div>,locale
   );
 }
