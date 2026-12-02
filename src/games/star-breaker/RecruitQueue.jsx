@@ -1,0 +1,8 @@
+import React from 'react';
+import {COLORS} from './core/Fleet.js';
+import {QUEUE_COLORS,MAX_RECRUIT_QUEUE} from './core/recruitQueue.js';
+import {localizeTree} from '../../i18n.jsx';
+export default function RecruitQueue({queue=[],onChange,active=false,locale='ko'}){
+ const move=(i,step)=>{const a=[...queue];const j=i+step;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];onChange(a);};
+ return localizeTree(<details className="recruit-queue"><summary><strong>영입 예약</strong><span className="queue-preview">{queue.length?queue.slice(0,6).map((v,i)=><i key={i} style={{color:COLORS[v].hex}} className={i===0?'queue-head':''}>{i+1}●</i>):<small>색상 선택</small>}{queue.length>6&&<small>+{queue.length-6}</small>}</span><span className={active?'queue-active':''}>{active?'영입 기회!':'▾'}</span></summary><div className="queue-editor"><div className="queue-colors">{QUEUE_COLORS.map(v=><button type="button" key={v} disabled={queue.length>=MAX_RECRUIT_QUEUE} style={{color:COLORS[v].hex}} aria-label={COLORS[v].name+' 예약 추가'} onClick={()=>onChange([...queue,v])}>●<small>{COLORS[v].name}</small></button>)}</div><p>첫 순번만 영입 가능 · 등장 알림 후 5초 보호</p><div className="queue-items">{queue.map((v,i)=><div key={i} className={i===0?'queue-first':''}><b style={{color:COLORS[v].hex}}>{i+1}. ● {COLORS[v].name}</b><button type="button" disabled={i===0} onClick={()=>move(i,-1)} aria-label="위로">↑</button><button type="button" disabled={i===queue.length-1} onClick={()=>move(i,1)} aria-label="아래로">↓</button><button type="button" onClick={()=>onChange(queue.filter((_,j)=>j!==i))} aria-label="취소">×</button></div>)}</div>{queue.length>0&&<button type="button" className="queue-clear" onClick={()=>onChange([])}>예약 전체 취소</button>}</div></details>,locale);
+}

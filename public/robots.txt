@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://minigameplaform.vercel.app/sitemap.xml
