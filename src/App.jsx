@@ -26,8 +26,8 @@ const RESEARCH = [
 export default function App() {
   const [activeGame, setActiveGame] = useState(null);
   const [locale,setLocale]=useState(()=>{const saved=localRead('star-rush-language');return LANGUAGES.some(x=>x[0]===saved)?saved:null;});
-  const [plan, setPlan] = useState(() => localRead('dm-opening-plan') || {stage:'first', target:'damage'});
-  const [planOpen, setPlanOpen] = useState(false);
+  const [plan, setPlan] = useState(() => {const saved=localRead('dm-opening-plan')||{};return {...saved,stage:'free',target:saved.target||'damage',rules:Array.isArray(saved.rules)?saved.rules:[{target:saved.target||'damage',condition:'always',threshold:15,enabled:true},{target:'attackSpeed',condition:'gold',threshold:50,enabled:true}]};});
+  const [planOpen, setPlanOpen] = useState(true);
   const updatePlan = next => { localWrite('dm-opening-plan', next); setPlan(next); };
   const finishFirst = () => { updatePlan({...plan, stage:'unlocked'}); setActiveGame(null); };
   const [firstVisit, setFirstVisit] = useState(() => !localRead('defence-manager-entered'));
@@ -161,24 +161,34 @@ export default function App() {
           </h1>
 
           <p>
-            전투는 시작일 뿐입니다.
+            당신의 전략이 전투를 결정합니다.
             <br />
-            함대를 성장시키고 지휘 플랜과 연구로 다음 출격을 준비하세요.
+            전술 플랜을 설계하고 전투에서 검증하세요.
           </p>
 
-          {plan.stage !== 'first' && <section style={{border:'1px solid #36516c',borderRadius:16,padding:12,margin:'12px 0'}}>
-            <button className="start-button" style={plan.stage==='unlocked'?{outline:'3px solid #67e8f9'}:undefined} onClick={()=>setPlanOpen(!planOpen)}>{plan.stage==='unlocked'?'플랜 해금 · 첫 전투 준비':'플랜 설정'}</button>
-            {planOpen && <div><p>전투 시작 15초 후, 골드가 모이면 자동으로 구매할 첫 강화를 고르세요.</p>
-              <label>첫 강화 <select value={plan.target} onChange={e=>updatePlan({...plan,target:e.target.value})}><option value="damage">공격력</option><option value="attackSpeed">공격 속도</option></select></label>
-              <p>전투 중 강화 합계 Lv.20에 도달하면 기존 자동 강화 기능을 사용할 수 있습니다.</p>
-              <button className="start-button" onClick={()=>{updatePlan({...plan,stage:plan.stage==='unlocked'?'armed':plan.stage});setPlanOpen(false);if(normalSaved)launch(normalSaved);else launch();}}>플랜 적용하고 출격</button>
-            </div>}</section>}
+          <section style={{border:'1px solid #36516c',borderRadius:16,padding:12,margin:'12px 0',textAlign:'left'}}>
+            <div style={{color:'#8cecff',fontSize:12}}>ACTIVE STRATEGY · 활성 규칙 {plan.rules.filter(r=>r.enabled).length}개</div>
+            <button className="start-button" onClick={()=>setPlanOpen(!planOpen)}>전술 플랜 {planOpen?'접기':'편집'}</button>
+            {planOpen&&<div><p>위에서부터 조건을 확인하고, 실행 가능한 첫 강화를 구매합니다. 전투 중 반복 실행됩니다.</p>
+              {plan.rules.map((r,i)=><div key={i} style={{border:'1px solid #36516c',borderRadius:10,padding:10,margin:'8px 0'}}>
+                <label><input type="checkbox" checked={r.enabled} onChange={e=>updatePlan({...plan,rules:plan.rules.map((v,j)=>j===i?{...v,enabled:e.target.checked}:v)})}/> 우선순위 {i+1}</label>
+                <div style={{display:'flex',gap:6,flexWrap:'wrap',margin:'8px 0'}}>
+                  <select aria-label="조건" value={r.condition} onChange={e=>updatePlan({...plan,rules:plan.rules.map((v,j)=>j===i?{...v,condition:e.target.value,threshold:e.target.value==='hp'?30:15}:v)})}><option value="always">경과 시간(초)</option><option value="gold">보유 골드 이상</option><option value="hp">체력 % 이하</option><option value="boss">보스 등장</option></select>
+                  {r.condition!=='boss'&&<input aria-label="조건 값" type="number" min="0" max={r.condition==='hp'?100:999999} value={r.threshold} style={{width:85}} onChange={e=>updatePlan({...plan,rules:plan.rules.map((v,j)=>j===i?{...v,threshold:Math.max(0,Math.min(r.condition==='hp'?100:999999,Number(e.target.value)||0))}:v)})}/>}
+                  <select aria-label="강화 행동" value={r.target} onChange={e=>updatePlan({...plan,rules:plan.rules.map((v,j)=>j===i?{...v,target:e.target.value}:v)})}>{Object.entries({damage:'공격력',attackSpeed:'공격속도',crit:'치명타 확률',critDamage:'치명타 피해',piercing:'관통',maxHp:'최대 체력',regen:'회복',goldRate:'골드 생산'}).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select>
+                </div>
+                <div style={{display:'flex',gap:8}}><button disabled={i===0} onClick={()=>{const rules=[...plan.rules];[rules[i-1],rules[i]]=[rules[i],rules[i-1]];updatePlan({...plan,rules});}}>↑</button><button disabled={i===plan.rules.length-1} onClick={()=>{const rules=[...plan.rules];[rules[i+1],rules[i]]=[rules[i],rules[i+1]];updatePlan({...plan,rules});}}>↓</button><button onClick={()=>updatePlan({...plan,rules:plan.rules.filter((_,j)=>j!==i)})}>삭제</button></div>
+              </div>)}
+              <button className="install-button" disabled={plan.rules.length>=20} onClick={()=>updatePlan({...plan,rules:[...plan.rules,{condition:'gold',threshold:50,target:'damage',enabled:true}]})}>＋ 전술 규칙 추가</button>
+              <small>자동 저장 · 최대 20개 규칙</small>
+            </div>}
+          </section>
           {normalSaved&&<button className="start-button" disabled={!authReady} onClick={()=>launch(normalSaved)}>전투 이어하기 <ChevronRight size={20}/></button>}
           <button
             className="start-button"
-            disabled={!authReady} onClick={plan.stage==='unlocked'?()=>setPlanOpen(true):newGame}
+            disabled={!authReady} onClick={newGame}
           >
-            {plan.stage==='first'?'첫 출격':normalSaved?'새 전투 시작':'출격하기'} <ChevronRight size={20} />
+            {normalSaved?'새 전투 시작':'출격하기'} <ChevronRight size={20} />
           </button>
 
           
