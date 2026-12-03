@@ -18,6 +18,11 @@ import {
 } from "lucide-react";
 import StarBreaker from "./games/star-breaker/StarBreaker.jsx";
 
+const RESEARCH = [
+  {id:'scout',name:'정찰 분석',minutes:30,reward:3},
+  {id:'supply',name:'보급 작전',minutes:120,reward:8},
+  {id:'command',name:'지휘 연구',minutes:480,reward:20}
+];
 export default function App() {
   const [activeGame, setActiveGame] = useState(null);
   const [locale,setLocale]=useState(()=>{const saved=localRead('star-rush-language');return LANGUAGES.some(x=>x[0]===saved)?saved:null;});
@@ -72,6 +77,13 @@ export default function App() {
   const saveGame=async snapshot=>{const id=userRef.current;if(!id){if(!localWrite('star-rush-guest-save',snapshot))throw Error('저장 실패');savedRef.current=snapshot;setSaved(snapshot);return;}savedRef.current=snapshot;setSaved(snapshot);try{await persist(id,snapshot,profileRef.current);setSaveStatus('자동 저장 완료');}catch(err){if(err.localSaved){setSaveStatus('이 기기에 저장됨 · 클라우드 동기화 실패');}else{setSaveStatus('저장 실패');throw err;}}};
   const clearGame=()=>{const id=userRef.current;if(!id){localRemove('star-rush-guest-save');savedRef.current=null;setSaved(null);return;}savedRef.current=null;setSaved(null);persist(id,null,profileRef.current).catch(()=>setSaveStatus('클라우드 저장 삭제 동기화 실패'));};
   const commitProfile=next=>{profileRef.current=next;setProfile(next);const id=userRef.current;if(id)persist(id,savedRef.current,next).catch(()=>setSaveStatus('업적 클라우드 동기화 실패'));else if(!localWrite('star-rush-guest-profile',next))setSaveStatus('업적 저장 실패');};
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{if(activeGame)return;const tick=()=>setNow(Date.now());tick();const timer=setInterval(tick,1000);window.addEventListener('focus',tick);return()=>{clearInterval(timer);window.removeEventListener('focus',tick);};},[activeGame]);
+  const research=profile.dmResearch;
+  const project=RESEARCH.find(x=>x.id===research?.id);
+  const remaining=project?Math.max(0,Math.ceil((research.endsAt-now)/1000)):0;
+  const startResearch=id=>{const p=RESEARCH.find(x=>x.id===id),old=profileRef.current;if(!authReady||old.dmResearch||!p)return;const t=Date.now();setNow(t);commitProfile({...old,dmResearch:{id,startedAt:t,endsAt:t+p.minutes*60000}});};
+  const claimResearch=()=>{const old=profileRef.current,job=old.dmResearch,p=RESEARCH.find(x=>x.id===job?.id);if(!authReady||!p||!Number.isFinite(job.endsAt)||Date.now()<job.endsAt)return;commitProfile({...old,dmResearch:null,starShards:Math.max(0,Number(old.starShards)||0)+p.reward});};
   const upgradePermanent=id=>{const next=upgradeAchievement(profileRef.current,id);if(next)commitProfile(next);};
   const updateProfile=patch=>{const old=profileRef.current;let next={...old,achievements:[...new Set([...(old.achievements||[]),...(patch.achievements||[])])],collection:[...new Set([...(old.collection||[]),...(patch.collection||[])])],best:Math.max(old.best||0,patch.best||0)};if(patch.finishedRun)next=rewardFinishedRun(next,patch.finishedRun.id,patch.finishedRun.shards);if(next.best===old.best&&next.collection.length===(old.collection||[]).length&&next.achievements.length===(old.achievements||[]).length&&(next.starShards||0)===(old.starShards||0))return;commitProfile(next);};
   const launch=(data=null,beta=false)=>{try{history.replaceState({...history.state,starRushEntry:Date.now()},'',location.href);}catch{}setBetaMode(beta);setResumeData(data);setActiveGame('star-breaker');};
@@ -109,7 +121,7 @@ export default function App() {
     };
     return <main className="language-picker" lang={selected}>
       <section className="language-panel" style={{maxHeight:'95dvh',overflowY:'auto'}}>
-        <h1>디펜스 매니저</h1><p>{copy.language}</p>
+        <h1>디펜스 매니저</h1><p>{copy.language}</p><p style={{color:'#a6d7ff',fontSize:14,lineHeight:1.6}}>전투에서 생존하고, 함대를 성장시키고, 지휘 플랜을 해금하세요. 첫 출격으로 시작합니다.</p>
         <div className="language-grid">{LANGUAGES.map(([id,name]) =>
           <button key={id} lang={id} aria-pressed={selected === id}
             style={selected === id ? {outline:'2px solid #67e8f9'} : undefined}
@@ -149,28 +161,29 @@ export default function App() {
           </h1>
 
           <p>
-            아케이드 슈팅 게임
+            전투는 시작일 뿐입니다.
             <br />
-            상위 도형을 영입해 6색 육각형 함대를 완성하세요.
+            함대를 성장시키고 지휘 플랜과 연구로 다음 출격을 준비하세요.
           </p>
 
-          {plan.stage !== 'first' && <section>
+          {plan.stage !== 'first' && <section style={{border:'1px solid #36516c',borderRadius:16,padding:12,margin:'12px 0'}}>
             <button className="start-button" style={plan.stage==='unlocked'?{outline:'3px solid #67e8f9'}:undefined} onClick={()=>setPlanOpen(!planOpen)}>{plan.stage==='unlocked'?'플랜 해금 · 첫 전투 준비':'플랜 설정'}</button>
             {planOpen && <div><p>전투 시작 15초 후, 골드가 모이면 자동으로 구매할 첫 강화를 고르세요.</p>
               <label>첫 강화 <select value={plan.target} onChange={e=>updatePlan({...plan,target:e.target.value})}><option value="damage">공격력</option><option value="attackSpeed">공격 속도</option></select></label>
-              <p>다음 해금 · 전투 중 강화 합계 Lv.20에서 반복 자동 강화</p>
-              <button className="start-button" onClick={()=>{updatePlan({...plan,stage:plan.stage==='unlocked'?'armed':plan.stage});setPlanOpen(false);launch(normalSaved);}}>플랜 적용하고 출격</button>
+              <p>전투 중 강화 합계 Lv.20에 도달하면 기존 자동 강화 기능을 사용할 수 있습니다.</p>
+              <button className="start-button" onClick={()=>{updatePlan({...plan,stage:plan.stage==='unlocked'?'armed':plan.stage});setPlanOpen(false);if(normalSaved)launch(normalSaved);else launch();}}>플랜 적용하고 출격</button>
             </div>}</section>}
+          {normalSaved&&<button className="start-button" disabled={!authReady} onClick={()=>launch(normalSaved)}>전투 이어하기 <ChevronRight size={20}/></button>}
           <button
             className="start-button"
             disabled={!authReady} onClick={plan.stage==='unlocked'?()=>setPlanOpen(true):newGame}
           >
-            새로하기 <ChevronRight size={20} />
+            {plan.stage==='first'?'첫 출격':normalSaved?'새 전투 시작':'출격하기'} <ChevronRight size={20} />
           </button>
 
           
-          <div className="v20-resume"><button className="start-button" disabled={!authReady||!normalSaved} onClick={()=>launch(normalSaved)}>이어하기 <ChevronRight size={20}/></button>{normalSaved&&<><small>Lv.{normalSaved.state.level} · {Math.floor(normalSaved.state.elapsedTime/60)}m {Math.floor(normalSaved.state.elapsedTime%60)}s · {Math.floor(normalSaved.gold)} G · 부하 {normalSaved.units.length}</small><small>{new Date(normalSaved.savedAt).toLocaleString(locale)} 저장</small></>}</div>
-          <button className="start-button v44-beta-start" disabled={!authReady} onClick={()=>launch(null,true)}>⚗ 베타테스트 <ChevronRight size={20}/></button><small className="v44-beta-hint">전체 슬롯·배속 해금 · 도형 출현율 10배 · 저장/기록 제외</small>
+          <div className="v20-resume">{normalSaved&&<><small>Lv.{normalSaved.state.level} · {Math.floor(normalSaved.state.elapsedTime/60)}m {Math.floor(normalSaved.state.elapsedTime%60)}s · {Math.floor(normalSaved.gold)} G · 부하 {normalSaved.units.length}</small><small>{new Date(normalSaved.savedAt).toLocaleString(locale)} 저장</small></>}</div>
+          
           {!session&&<p className="v20-login-hint">현재 브라우저에 저장됩니다. 브라우저 데이터를 삭제하면 저장 내용이 사라질 수 있습니다. 계정에 저장하려면 로그인해 주세요. <button onClick={openLogin}>로그인</button></p>}
           {session&&<p className="v20-login-hint">{saveStatus||'로그인 상태 · 자동 저장 활성화'}</p>}
           {!installed && <><button className="install-button" onClick={installGame}>홈 화면에 게임 추가</button>{installHelp && <p className="install-help" role="status">{installHelp}</p>}</>}
@@ -181,8 +194,14 @@ export default function App() {
 
         
 
+        {plan.stage!=='first'&&<section style={{margin:'16px 0',padding:16,border:'1px solid #36516c',borderRadius:18,background:'linear-gradient(145deg,#14243b,#101727)',color:'#e6f3ff',textAlign:'left'}}>
+          <div style={{fontSize:12,letterSpacing:2,color:'#8cecff'}}>COMMAND LAB</div><h2 style={{margin:'6px 0'}}>지휘 연구소</h2>
+          <p style={{fontSize:13,lineHeight:1.6,color:'#b9cde5'}}>전투 밖에서도 성장하세요. 연구는 앱을 닫아도 진행되며, 완료 후 별의 조각을 받아 업적 강화에 사용합니다.</p>
+          {project?<><strong>{project.name}</strong><p role="status">{remaining?Math.floor(remaining/3600)+'시간 '+Math.floor(remaining%3600/60)+'분 '+remaining%60+'초 남음':'연구 완료 · 보상 수령 가능'}</p><progress aria-label="연구 진행률" style={{width:'100%'}} max={project.minutes*60} value={Math.max(0,project.minutes*60-remaining)}/><button className="install-button" disabled={!authReady||remaining>0} onClick={claimResearch}>✦ {project.reward}개 수령</button></>:RESEARCH.map(p=><button key={p.id} className="install-button" disabled={!authReady} onClick={()=>startResearch(p.id)} style={{width:'100%',margin:'5px 0'}}>{p.name} · {p.minutes<60?p.minutes+'분':p.minutes/60+'시간'} · ✦ {p.reward}</button>)}
+          <small style={{color:'#b9cde5'}}>동시 연구 1개 · 보상 수령 후 다음 연구 가능</small>
+        </section>}
         <button className="install-button v46-ach-button" onClick={()=>setShowAchievements(true)}>🏆 업적 {(profile.achievements||[]).length}/30 <small>✦ {profile.starShards||0}</small></button><p className="install-help">최고 점수 {(profile.best||0).toLocaleString()}</p>
-        <button className="install-button" disabled={!authReady} onClick={resetProgress}>{resetBusy ? "초기화 중…" : "게임 초기화 및 튜토리얼 진행"}</button>
+        <details style={{margin:'18px 0',color:'#a6b9d1'}}><summary>고급 설정 · 연습 모드 / 초기화</summary><button className="install-button" disabled={!authReady} onClick={()=>launch(null,true)}>연습 모드 · 기록 제외</button><button className="install-button" disabled={!authReady} onClick={resetProgress}>{resetBusy ? "초기화 중…" : "전체 진행 기록 초기화"}</button></details>
         <section className="coming-soon">
           <Swords size={20} />
           <span>YOUR RECORD. YOUR CHALLENGE.</span>
