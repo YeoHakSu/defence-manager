@@ -416,7 +416,7 @@ export default function StarBreaker({ openingPlan, onFirstFinish, onPlanApplied,
       if(engine.running&&!engine.state.gameOver&&Date.now()-lastSave.current>=30000){lastSave.current=Date.now();safeSave();}
       if (engine.state.gameOver) {
         setManualPause(false);setMenuOpen(false);setSettingsOpen(false);setFleetGuide(false);setGuidePlaying(false);cancelDiscard();cancelMerge();setNotice(null);setRewardOptions(null);setExitOpen(false);setDetailOpen(false);
-        if(!resultRecorded.current){resultRecorded.current=true;const best=profileBest.current,shards=runShardReward({time:engine.state.elapsedTime,bossKills:engine.bossKills,relicCount:engine.lifeProgress.relicCount,beta:engine.betaUsed});setResult({shards,score:engine.state.score,kills:engine.state.kills,level:engine.state.level,time:Math.floor(engine.state.elapsedTime),bossKills:engine.bossKills,recruits:engine.fleet.captureCount,gold:engine.totalGold,bonusGold:engine.bonusGold,damageStats:{...engine.damageStats},hex:engine.fleet.units.filter(u=>u.shape==='hexagon').length,beta:engine.betaUsed,record:!engine.betaUsed&&engine.state.score>best});if(!engine.betaUsed)profileBest.current=Math.max(best,engine.state.score);if(!engine.betaUsed)onProfile?.({best:profileBest.current,finishedRun:{id:engine.runId,shards}});onClear?.();if(openingPlan?.stage==="first"){onFirstFinish();return;}}
+        if(!resultRecorded.current){resultRecorded.current=true;const best=profileBest.current,shards=runShardReward({time:engine.state.elapsedTime,bossKills:engine.bossKills,relicCount:engine.lifeProgress.relicCount,beta:engine.betaUsed});setResult({shards,score:engine.state.score,kills:engine.state.kills,level:engine.state.level,time:Math.floor(engine.state.elapsedTime),bossKills:engine.bossKills,recruits:engine.fleet.captureCount,gold:engine.totalGold,bonusGold:engine.bonusGold,damageStats:{...engine.damageStats},hex:engine.fleet.units.filter(u=>u.shape==='hexagon').length,beta:engine.betaUsed,record:!engine.betaUsed&&engine.state.score>best});if(!engine.betaUsed)profileBest.current=Math.max(best,engine.state.score);if(!engine.betaUsed)onProfile?.({best:profileBest.current,finishedRun:{id:engine.runId,shards}});onClear?.();}
             setStatus("GAME OVER");
         setGameOver(true);
         setStarted(false);
@@ -480,7 +480,7 @@ export default function StarBreaker({ openingPlan, onFirstFinish, onPlanApplied,
                 {gameOver ? "MISSION ENDED" : "READY TO FIGHT?"}
               </h2>
 
-              {gameOver&&result&&<div className="v20-result"><strong>{result.score.toLocaleString()} SCORE</strong>{result.record&&<b>개인 최고 기록!</b>}{result.beta&&<b>베타 테스트 · 기록 제외</b>}{!result.beta&&<b className="v47-result-shards">✦ 별의 조각 {result.shards||0}개 획득</b>}<small>생존 {Math.floor(result.time/60)}m {result.time%60}s · Lv.{result.level}</small><small>적 {result.kills} · 보스 {result.bossKills} · 영입 {result.recruits}회</small><small>육각 {result.hex}/6 · 누적 골드 {result.gold.toLocaleString(locale,{maximumFractionDigits:1})}</small><small>추가 골드 {Number((result.bonusGold||0).toFixed(1))}</small><div style={{maxHeight:100,overflowY:'auto'}}>{Object.entries(result.damageStats||{}).sort((a,b)=>b[1]-a[1]).map(([name,d])=><div key={name}>{name} · 피해 {Number(d.toFixed(1))} · DPS {Number((d/Math.max(1,result.time)).toFixed(1))}</div>)}</div><small>부활 코어 {life.earned} · 사용 {life.used} · DMG ×{life.multiplier.toLocaleString()}</small></div>}
+              {gameOver&&result&&<div className="v20-result"><strong>{result.score.toLocaleString()} SCORE</strong>{result.record&&<b>개인 최고 기록!</b>}{openingPlan?.stage==="first"&&<b style={{color:"#8cecff"}}>첫 출격 완료 · 지휘 플랜과 연구소 해금!</b>}{result.beta&&<b>베타 테스트 · 기록 제외</b>}{!result.beta&&<b className="v47-result-shards">✦ 별의 조각 {result.shards||0}개 획득</b>}<small>생존 {Math.floor(result.time/60)}m {result.time%60}s · Lv.{result.level}</small><small>적 {result.kills} · 보스 {result.bossKills} · 영입 {result.recruits}회</small><small>육각 {result.hex}/6 · 누적 골드 {result.gold.toLocaleString(locale,{maximumFractionDigits:1})}</small><small>추가 골드 {Number((result.bonusGold||0).toFixed(1))}</small><div style={{maxHeight:100,overflowY:'auto'}}>{Object.entries(result.damageStats||{}).sort((a,b)=>b[1]-a[1]).map(([name,d])=><div key={name}>{name} · 피해 {Number(d.toFixed(1))} · DPS {Number((d/Math.max(1,result.time)).toFixed(1))}</div>)}</div><small>부활 코어 {life.earned} · 사용 {life.used} · DMG ×{life.multiplier.toLocaleString()}</small></div>}
 
               {false && gameOver && !revived && (
                 <div style={{display:"grid",gap:"8px",maxWidth:"90%",justifyItems:"center"}}>
@@ -499,7 +499,7 @@ export default function StarBreaker({ openingPlan, onFirstFinish, onPlanApplied,
               )}
               <button
                 disabled={rewardStatus === "watching" || rewardStatus === "test"}
-                onClick={startGame}
+                onClick={gameOver&&openingPlan?.stage==="first"?onFirstFinish:startGame}
                 style={{
                   marginTop: "15px",
                   background: "#8cecff",
@@ -512,10 +512,10 @@ export default function StarBreaker({ openingPlan, onFirstFinish, onPlanApplied,
                   cursor: "pointer"
                 }}
               >
-                {gameOver ? "PLAY AGAIN" : "START GAME"}
+                {gameOver ? (openingPlan?.stage==="first"?"플랜 해금 · 지휘 본부로":"PLAY AGAIN") : "START GAME"}
               </button>
-              {gameOver && (
-                <button disabled={rewardStatus === "watching" || rewardStatus === "test"} onClick={onExit} style={{
+              {gameOver && openingPlan?.stage!=="first" && (
+                <button disabled={rewardStatus === "watching" || rewardStatus === "test"} onClick={openingPlan?.stage==="first"?onFirstFinish:onExit} style={{
                   marginTop: "10px", background: "#20243a", color: "white",
                   border: "1px solid #566080", borderRadius: "10px",
                   padding: "12px 28px", fontSize: "15px", fontWeight: "bold"
