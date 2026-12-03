@@ -77,10 +77,7 @@ export default function StarBreaker({ openingPlan, onFirstFinish, onPlanApplied,
   const [score, setScore] = useState(0);
   const [kills, setKills] = useState(0);
   const [hp, setHp] = useState(100);
-  const [lesson, setLesson] = useState(() => {
-    try { return openingPlan?.stage !== 'first' || betaMode || localStorage.getItem('defence-manager-tutorial') ? null : 'aim'; }
-    catch { return betaMode ? null : 'aim'; }
-  });
+  const [lesson, setLesson] = useState(null);
   const appliedRun = useRef(null);
   const [gold, setGold] = useState(START_GOLD);
   const [shop, setShop] = useState([]);
@@ -269,7 +266,7 @@ export default function StarBreaker({ openingPlan, onFirstFinish, onPlanApplied,
 
     engine.musicMuted = musicMuted;engine.setAudioVolume('music',musicVolume);engine.setAudioVolume('effects',effectVolume);setFleetGuide(false);setGuidePlaying(false);
     const continuing=Boolean(resumeRef.current);if(resumeRef.current){try{engine.restore(resumeRef.current);}catch(err){engine.destroy();engineRef.current=null;startLockRef.current=false;setScreenHint(err.message);return;}resumeRef.current=null;}
-    engine.start();shieldSeen.current=!!engine.shieldHintSeen;if(!continuing){showTutorial(betaMode?'BETA · 전체 슬롯·배속 해금! 좌우 원을 길게 눌러 자동 강화.':'합계 강화 Lv.20 자동 강화 · Lv.50 부하 영입 해금.');}if(continuing){engine.pause();engine.planning=true;setManualPause(true);}syncQueue(engine);setSpeed(engine.speed);if(engine.unlockNotice||engine.rewardOptions)engine.pause();lifeSeen.current={earned:engine.livesEarned,used:engine.livesUsed,relicCount:engine.lifeProgress.relicCount,ids:[...engine.lifeClaims]};setLifeEvents([]);setLife(engine.lifeProgress);
+    engine.start();shieldSeen.current=!!engine.shieldHintSeen;if(continuing){engine.pause();engine.planning=true;setManualPause(true);}syncQueue(engine);setSpeed(engine.speed);if(engine.unlockNotice||engine.rewardOptions)engine.pause();lifeSeen.current={earned:engine.livesEarned,used:engine.livesUsed,relicCount:engine.lifeProgress.relicCount,ids:[...engine.lifeClaims]};setLifeEvents([]);setLife(engine.lifeProgress);
     resultRecorded.current=false;lastSave.current=Date.now();setNotice(engine.unlockNotice?'unlock':null);setRewardOptions(engine.rewardOptions);setLevel(engine.state.level);setXpProgress(engine.state.xp/engine.state.xpToNextLevel);setRecruitUnlocked(engine.recruitmentUnlocked);setBossKills(engine.bossKills);bossSeen.current=engine.bossKills;setUnlockToast(null);setAutoMerge(engine.fleet.autoMergeEnabled);
 
     setTime(Math.floor(engine.state.elapsedTime));
@@ -389,17 +386,16 @@ export default function StarBreaker({ openingPlan, onFirstFinish, onPlanApplied,
       const engine = engineRef.current;
 
       if (!engine) return;
-      if (openingPlan && ['armed','free'].includes(openingPlan.stage) && engine.running && !engine.state.paused && !engine.state.gameOver && engine.state.elapsedTime >= 15 && appliedRun.current !== engine.runId && engine.openingPlanApplied !== true && engine.buyUpgrade(openingPlan.target)) {
-        appliedRun.current = engine.runId;
-        engine.openingPlanApplied = true;
-        setShop(engine.getShop());
-        if (openingPlan.stage === 'armed') {
-          showTutorial('플랜이 첫 강화를 구매했습니다. 이제 자유롭게 지휘하세요.');
-          onPlanApplied();
+      if (openingPlan && engine.running && !engine.state.paused && !engine.state.gameOver && !engine.rewardOptions && !engine.unlockNotice) {
+        const rules=openingPlan.rules||[];
+        for(const rule of rules){
+          if(!rule.enabled)continue;
+          const n=Number(rule.threshold)||0;
+          const match=rule.condition==='always'?engine.state.elapsedTime>=n:rule.condition==='gold'?engine.gold>=n:rule.condition==='hp'?engine.player.hp/Math.max(1,engine.player.maxHp)*100<=n:rule.condition==='boss'?engine.enemies.some(v=>v.alive&&v.isBoss):false;
+          if(match&&engine.buyUpgrade(rule.target)){setShop(engine.getShop());break;}
         }
-        safeSave();
       }
-      if(!shieldSeen.current&&(engine.shieldEncountered||engine.enemies.some(v=>v.alive&&v.trialArmor>0))){shieldSeen.current=true;engine.shieldHintSeen=true;showTutorial('🛡 보호막 적! 공격 1회마다 보호막 1 감소. 보호막을 없애야 체력이 줄어듭니다.');}
+      if(!shieldSeen.current&&(engine.shieldEncountered||engine.enemies.some(v=>v.alive&&v.trialArmor>0))){shieldSeen.current=true;engine.shieldHintSeen=true;}
       for(const enemy of engine.enemies)if(enemy.trialId)enemy.trialLabel=({ko:'시련 보스',en:'Trial Boss',ja:'試練ボス',zh:'试炼首领',es:'Jefe de prueba',fr:'Boss d’épreuve',de:'Prüfungsboss',pt:'Chefe de desafio'})[locale]||'Trial Boss';setTime(Math.floor(engine.state.elapsedTime));syncLife(engine);syncQueue(engine);setBossKills(engine.bossKills);if(engine.bossKills>bossSeen.current){const labels={7:'챕터 2 진입!',9:'부하 슬롯 2 개방!',11:'부하 슬롯 3 개방!',13:'부하 슬롯 4 개방!',15:'부하 슬롯 5 개방!',17:'부하 슬롯 6 개방!'};const label=(!engine.betaMode&&labels[engine.bossKills])||(engine.bossKills%7===0?chapterLabel(chapterNumber(engine.bossKills),locale):null);if(label)setUnlockToast(label);bossSeen.current=engine.bossKills;}
       setScore(engine.state.score);
       setKills(engine.state.kills);
