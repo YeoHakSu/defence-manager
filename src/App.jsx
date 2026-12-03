@@ -117,11 +117,10 @@ export default function App() {
       selectLanguage(selected);
       localWrite('defence-manager-entered', true);
       setFirstVisit(false);
-      launch(normalSaved);
     };
     return <main className="language-picker" lang={selected}>
       <section className="language-panel" style={{maxHeight:'95dvh',overflowY:'auto'}}>
-        <h1>디펜스 매니저</h1><p>{copy.language}</p><p style={{color:'#a6d7ff',fontSize:14,lineHeight:1.6}}>전투에서 생존하고, 함대를 성장시키고, 지휘 플랜을 해금하세요. 첫 출격으로 시작합니다.</p>
+        <h1>디펜스 매니저</h1><p>{copy.language}</p><p style={{color:'#a6d7ff',fontSize:14,lineHeight:1.6}}>전투 전에 전략을 설정하고 자동 전투 결과를 확인하세요. 언어를 선택하고 지휘 본부에서 플랜을 설정하세요.</p>
         <div className="language-grid">{LANGUAGES.map(([id,name]) =>
           <button key={id} lang={id} aria-pressed={selected === id}
             style={selected === id ? {outline:'2px solid #67e8f9'} : undefined}
@@ -168,7 +167,7 @@ export default function App() {
 
           <section style={{border:'1px solid #36516c',borderRadius:16,padding:12,margin:'12px 0',textAlign:'left'}}>
             <div style={{color:'#8cecff',fontSize:12}}>ACTIVE STRATEGY · 활성 규칙 {plan.rules.filter(r=>r.enabled).length}개</div>
-            <button className="start-button" onClick={()=>setPlanOpen(!planOpen)}>전술 플랜 {planOpen?'접기':'편집'}</button>
+            <button className="start-button" onClick={()=>setPlanOpen(!planOpen)}>플랜 {planOpen?'접기':'편집'}</button>
             {planOpen&&<div><p>위에서부터 조건을 확인하고, 실행 가능한 첫 강화를 구매합니다. 전투 중 반복 실행됩니다.</p>
               {plan.rules.map((r,i)=><div key={i} style={{border:'1px solid #36516c',borderRadius:10,padding:10,margin:'8px 0'}}>
                 <label><input type="checkbox" checked={r.enabled} onChange={e=>updatePlan({...plan,rules:plan.rules.map((v,j)=>j===i?{...v,enabled:e.target.checked}:v)})}/> 우선순위 {i+1}</label>
